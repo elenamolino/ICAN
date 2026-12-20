@@ -2,7 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { SignJWT, exportJWK, generateKeyPair, type JWK } from 'jose';
 import jwt from 'jsonwebtoken';
 
-const { cache, findOrCreateUser, linkIdentity, findById } = vi.hoisted(() => {
+const { cache, findOrCreateUser, linkIdentity, findById, findOne, replaceIdentityId } = vi.hoisted(() => {
   const store = new Map<string, string>();
   return {
     cache: {
@@ -29,6 +29,8 @@ const { cache, findOrCreateUser, linkIdentity, findById } = vi.hoisted(() => {
     findOrCreateUser: vi.fn(),
     linkIdentity: vi.fn(),
     findById: vi.fn(),
+    findOne: vi.fn(),
+    replaceIdentityId: vi.fn(),
   };
 });
 
@@ -37,7 +39,7 @@ vi.mock('../../main/config/container', () => ({
     resolve: (name: string) =>
       ({
         cacheService: cache,
-        userRepository: { findById },
+        userRepository: { findById, findOne, replaceIdentityId },
         authProviderService: { findOrCreateUser, linkIdentity },
       })[name],
   },
@@ -131,6 +133,8 @@ describe('SCORETech Identity', () => {
     findOrCreateUser.mockReset().mockResolvedValue({ token: 'unused', user: USER });
     linkIdentity.mockReset().mockResolvedValue(undefined);
     findById.mockReset().mockResolvedValue(USER);
+    findOne.mockReset().mockResolvedValue(null);
+    replaceIdentityId.mockReset().mockResolvedValue(false);
     mockIdentityServer(async () => ({}));
     service = new ScoretechIdentityService();
   });
@@ -202,6 +206,35 @@ describe('SCORETech Identity', () => {
     it('rejects an ID token issued for another request', async () => {
       const { result } = await signIn(service, 'another-nonce');
       await expect(result()).rejects.toThrow(/nonce/);
+    });
+
+    it('moves an account linked under a previous issuer of the realm to the current one', async () => {
+      const previous = 'https://old.example.org/identity/auth/realms/score';
+      vi.stubEnv('SCORETECH_IDENTITY_PREVIOUS_ISSUERS', previous);
+      replaceIdentityId.mockResolvedValue(true);
+      const { result } = await signIn(service);
+      await result();
+
+      expect(replaceIdentityId).toHaveBeenCalledWith(
+        'scoretech',
+        scoretechIdentityId(previous, 'subject-1'),
+        scoretechIdentityId(ISSUER, 'subject-1')
+      );
+      expect(findOrCreateUser).toHaveBeenCalledWith(
+        expect.objectContaining({ providerId: scoretechIdentityId(ISSUER, 'subject-1') })
+      );
+    });
+
+    it('keeps an account already linked under the current issuer, and moves nothing without previous issuers', async () => {
+      vi.stubEnv('SCORETECH_IDENTITY_PREVIOUS_ISSUERS', 'https://old.example.org/identity/auth/realms/score');
+      findOne.mockResolvedValue(USER);
+      await (await signIn(service)).result();
+      expect(replaceIdentityId).not.toHaveBeenCalled();
+
+      vi.stubEnv('SCORETECH_IDENTITY_PREVIOUS_ISSUERS', '');
+      findOne.mockResolvedValue(null);
+      await (await signIn(service)).result();
+      expect(replaceIdentityId).not.toHaveBeenCalled();
     });
 
     it('accepts each sign-in flow only once', async () => {

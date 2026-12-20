@@ -128,6 +128,21 @@ export default class ScoretechIdentityService {
     }).toString();
     return { url: url.href, state, binding };
   }
+  /**
+   * When SCORETech Identity moves host, the realm and its subjects stay but the issuer changes,
+   * and with it every account's key. An account linked to this same subject under a previous
+   * issuer is the same person: its link moves to the current issuer. Never by email.
+   */
+  private async adoptPreviousIssuer(previousIssuers: string[], subject: string, providerId: string) {
+    if (!previousIssuers.length) return;
+    const current = await this.users.findOne({
+      identities: { $elemMatch: { provider: 'scoretech', providerId } },
+    });
+    if (current) return;
+    for (const previous of previousIssuers) {
+      if (await this.users.replaceIdentityId('scoretech', scoretechIdentityId(previous, subject), providerId)) return;
+    }
+  }
   private async grant(parameters: Record<string, string>): Promise<Tokens> {
     const c = scoretechConfig();
     const metadata = await this.discovery();
@@ -241,6 +256,7 @@ export default class ScoretechIdentityService {
           : 'Member',
       suggestedUsername: claims.email.split('@')[0],
     };
+    await this.adoptPreviousIssuer(c.previousIssuers, claims.sub, profile.providerId);
     if (flow.linkUserId) {
       await this.providers.linkIdentity(flow.linkUserId, profile);
       return { returnTo: '/me/settings?section=identity&identity_linked=scoretech' };
