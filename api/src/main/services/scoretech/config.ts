@@ -49,11 +49,20 @@ export function scoretechConfig() {
   if (account.username || account.password || account.search) throw Error('Invalid SCORETECH_IDENTITY_ACCOUNT_URL');
   publicUrl(account.origin + account.pathname, 'SCORETECH_IDENTITY_ACCOUNT_URL');
   account.hash = 'public-profile';
+  // Earlier addresses of this same realm, comma separated, kept when SCORETech Identity moves host:
+  // accounts linked under them are moved to the current issuer when their owner signs in.
+  const previousIssuers = (process.env.SCORETECH_IDENTITY_PREVIOUS_ISSUERS || '')
+    .split(',')
+    .map(value => value.trim())
+    .filter(Boolean)
+    .map(value => publicUrl(value, 'SCORETECH_IDENTITY_PREVIOUS_ISSUERS'))
+    .filter(value => value !== issuer);
   const transport = process.env.SCORETECH_IDENTITY_TRANSPORT_URL?.replace(/\/$/, '');
   if (transport && !['http:', 'https:'].includes(new URL(transport).protocol))
     throw Error('Invalid SCORETECH_IDENTITY_TRANSPORT_URL');
   return {
     issuer,
+    previousIssuers,
     frontend,
     clientId,
     clientSecret,

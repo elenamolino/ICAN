@@ -93,6 +93,15 @@ class UserRepository extends RepositoryBase {
     }
   }
 
+  /** Rekeys one linked identity. True when an account had `fromId`. */
+  async replaceIdentityId(provider: string, fromId: string, toId: string): Promise<boolean> {
+    const result = await UserMongoose.updateOne(
+      { identities: { $elemMatch: { provider, providerId: fromId } } },
+      { $set: { 'identities.$.providerId': toId } }
+    );
+    return result.modifiedCount > 0;
+  }
+
   async findByToken(token: string): Promise<LeanUser | null> {
     return await UserMongoose.findOne({ token });
   }
